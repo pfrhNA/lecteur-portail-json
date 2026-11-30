@@ -1,0 +1,64 @@
+name: Watch Grist update
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # toutes les 10 minutes
+  workflow_dispatch:          # déclenchement manuel pour tester
+
+permissions:
+  contents: write             # nécessaire pour mémoriser l'état dans le repo
+
+concurrency:
+  group: grist-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Lire Date_MaJ dans Grist
+        id: grist
+        env:
+          GRIST_API_KEY: ${{ secrets.GRIST_API_KEY }}
+          GRIST_DOC_ID: ${{ secrets.GRIST_DOC_ID }}
+        run: |
+          JSON=$(curl -s -H "Authorization: Bearer $GRIST_API_KEY" \
+            "https://grist.numerique.gouv.fr/api/docs/$GRIST_DOC_ID/tables/Mise_a_jour_disponible/records")
+          # prend la Date_MaJ maximale sur toutes les lignes
+          LAST=$(echo "$JSON" | jq -r '[.records[].fields.Date_MaJ // ""] | max')
+          echo "last=$LAST" >> "$GITHUB_OUTPUT"
+
+      - name: Comparer avec l'état mémorisé
+        id: compare
+        run: |
+          PREV=$(cat .grist_last_update 2>/dev/null || echo "")
+          echo "prev=$PREV" >> "$GITHUB_OUTPUT"
+          if [ "$PREV" != "${{ steps.grist.outputs.last }}" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Lancer le traitement si changement
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          echo "Mise à jour détectée : ${{ steps.grist.outputs.last }} (précédent : ${{ steps.compare.outputs.prev }})"
+          # Mets ici ta logique actuelle : téléchargement, build, déploiement...
+          # ou déclenche ton autre workflow :
+          # gh workflow run <ton-workflow>.yml --repo pfhfna/lecteur-portal-json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mémoriser le nouvel état
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          echo "${{ steps.grist.outputs.last }}" > .grist_last_update
+          git config user.name "grist-watch[bot]"
+          git config user.email "actions@users.noreply.github.com"
+          git add .grist_last_update
+          git commit -m "chore: grist update ${{ steps.grist.outputs.last }}" || exit 0
+          git push
