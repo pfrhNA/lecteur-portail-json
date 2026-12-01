@@ -1,4 +1,3 @@
-echo "Longueur clé: ${#GRIST_API_KEY}, URL: [$GRIST_API_URL]"
 name: Mettre à jour le JSON depuis Grist
 
 on:
