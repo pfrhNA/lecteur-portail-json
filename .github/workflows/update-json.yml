@@ -1,5 +1,5 @@
 name: Mettre à jour le JSON depuis Grist
-
+echo "Longueur clé: ${#GRIST_API_KEY}, URL: [$GRIST_API_URL]"
 on:
   schedule:
     - cron: '0 8 * * *'
